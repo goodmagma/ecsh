@@ -15,105 +15,109 @@ import java.util.Collections;
 /**
  * AWS ECS Shell automate SSH login on ECS.
  * Require installation of AWS ECS tools.
- * 
+ *
  * javac Ecsh.java
  * java Ecsh
 */
 public class Ecsh {
-	
-	private static String VERSION = "v1.3.3";
-	
-	private static String DEFAULT_PROFILE = "default";
-	private static String DEFAULT_SHELL = "/bin/sh";
-	
-	private Scanner inputScanner = null;
-	private Properties configurations = null;
-	private String profile = null;
-	private String cluster = null;
 
-	
+	private static final String VERSION = "v1.4.0";
+
+	private static final String DEFAULT_PROFILE = "default";
+	private static final String DEFAULT_SHELL = "/bin/sh";
+
+	private static final boolean IS_WINDOWS =
+		System.getProperty("os.name").toLowerCase().startsWith("windows");
+
+	private final Scanner inputScanner;
+	private final Properties configurations = new Properties();
+	private final String configFilePath;
+	private String profile;
+	private String cluster;
+
+
 	/**
 	 * Constructor
-	 * 
+	 *
 	 * @param profile
 	 */
 	public Ecsh(String profile) {
 		inputScanner = new Scanner(System.in);
-
+		configFilePath = System.getProperty("user.home")
+			+ System.getProperty("file.separator") + ".ecsh";
 		this.profile = profile;
-		
-		//load configurations
+
+		// Register a single shutdown hook to clean up resources
+		Runtime.getRuntime().addShutdownHook(new Thread(this::closeScanner));
+
 		loadConfigurations();
 	}
 
-	
+
+	private void closeScanner() {
+		if (inputScanner != null) {
+			inputScanner.close();
+		}
+	}
+
+
 	/**
 	 * Return the configuration file path under USER_HOME/.ecsh
 	*/
-	public String getConfigurationFilePath(){
-		return System.getProperty("user.home") + System.getProperty("file.separator") + ".ecsh";
+	public String getConfigurationFilePath() {
+		return configFilePath;
 	}
-	
-	
+
+
 	/**
 	 * Load configurations
 	*/
-	public void loadConfigurations(){
-		configurations = new Properties();
-		
-		try(InputStream is = new FileInputStream(getConfigurationFilePath())){
+	public void loadConfigurations() {
+		try (InputStream is = new FileInputStream(configFilePath)) {
 			configurations.load(is);
 
-			System.out.println("Loading configuration file " + getConfigurationFilePath());
-			
-			if( profile != null ){
+			System.out.println("Loading configuration file " + configFilePath);
+
+			if (profile != null) {
 				cluster = configurations.getProperty(profile + ".cluster");
 			}
 		} catch (IOException e) {
+			// Missing/unreadable config: treated as empty configuration
 		}
 
-		if( profile != null && cluster == null ){
+		if (profile != null && cluster == null) {
 			System.out.println("No profile with name '" + profile + "' found. Exit.");
-
 			System.exit(1);
 		}
 	}
-	
-	
+
+
 	/**
 	 * Store configurations
 	*/
-	public void storeConfigurations(String profile, String cluster){
-		try(OutputStream os = new FileOutputStream(getConfigurationFilePath())){
+	public void storeConfigurations(String profile, String cluster) {
+		try (OutputStream os = new FileOutputStream(configFilePath)) {
 			configurations.setProperty(profile + ".cluster", cluster);
 			configurations.store(os, null);
-			
-			System.out.println("Saving Configuration file " + getConfigurationFilePath());
+
+			System.out.println("Saving Configuration file " + configFilePath);
 		} catch (IOException e) {
-		} 
+			System.err.println("Cannot save configuration file " + configFilePath + ": " + e.getMessage());
+		}
 	}
-	
-	
-	/**
-	 * Is Windows?
-	 * 
-	 * @return true for windows, false otherwise (linux like)
-	*/
-	private boolean isWindows() throws Exception {
-		return System.getProperty("os.name").toLowerCase().startsWith("windows");
-	}
-	
-	
+
+
 	/**
 	 * Run OS command
-	 * 
+	 *
 	 * @param command The command to run
 	 * @param async If true, run the command asynchronously
 	*/
 	private String runCommand(String command, boolean async) throws Exception {
 		ProcessBuilder builder = new ProcessBuilder();
+		builder.redirectErrorStream(true);
 
-		if (isWindows()) {
+		if (IS_WINDOWS) {
 			builder.command("cmd.exe", "/c", command);
 		} else {
 			builder.command("sh", "-c", command);
@@ -121,54 +125,67 @@ public class Ecsh {
 
 		System.out.println("Running command:\n" + command);
 
-		// If async is true, run the command in a separate thread
 		if (async) {
 			new Thread(() -> {
 				try {
-					Process process = builder.start();
-					process.waitFor(); // Wait for the process to finish
+					builder.start().waitFor();
 				} catch (IOException | InterruptedException e) {
 					e.printStackTrace();
 				}
 			}).start();
 
 			return "Command is running asynchronously.";
-		} 
-		else {
-			Process process = builder.start();
-			
-			BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+		}
 
+		Process process = builder.start();
+
+		StringBuilder commandOutput = new StringBuilder();
+		try (BufferedReader reader = new BufferedReader(
+				new InputStreamReader(process.getInputStream()))) {
 			String line;
-			StringBuilder commandOutput = new StringBuilder();
-
 			while ((line = reader.readLine()) != null) {
 				commandOutput.append(line).append("\n");
 			}
-
-			return commandOutput.toString();
 		}
+
+		return commandOutput.toString();
 	}
-	
-	
-	/**
-     * Parses a given string as Arn and return the resource
-     *
-     * @param arn - A string containing an ARN.
-     */
-    public String getArnResource(String arn) {
-		try{
-			int resourceColonIndex = arn.lastIndexOf('/');
 
-			return arn.substring(resourceColonIndex + 1);
+
+	/**
+	 * Parses a given string as Arn and return the resource
+	 *
+	 * @param arn - A string containing an ARN.
+	 */
+	public String getArnResource(String arn) {
+		if (arn == null) {
+			return null;
 		}
-		catch(Exception exc){
+
+		return arn.substring(arn.lastIndexOf('/') + 1);
+	}
+
+
+	/**
+	 * Run an `aws ecs list-*` command and return the sorted, non-empty
+	 * resource names extracted from each output line.
+	 */
+	private List<String> listResources(String command) throws Exception {
+		List<String> resources = new ArrayList<>();
+
+		for (String rawLine : runCommand(command, false).split("\n")) {
+			String resource = getArnResource(rawLine);
+			if (resource != null && !resource.isEmpty()) {
+				resources.add(resource);
+			}
 		}
-		
-		return null;
-    }
-	
-	
+
+		Collections.sort(resources);
+
+		return resources;
+	}
+
+
 	/**
 	 * Read User choice
 	 *
@@ -176,88 +193,60 @@ public class Ecsh {
 	 * @param maxValue max number allowed
 	*/
 	public int readChoice(String message, int maxValue) throws Exception {
-		int choice = 0;
-
-		// Register a shutdown hook to clean up resources
-		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-			if (inputScanner != null) {
-				inputScanner.close();
-			}
-		}));
-
-		while(choice == 0) {
+		while (true) {
 			System.out.print(message + " (1-" + maxValue + "): ");
 
 			try {
-				// Reading data using readLine
-				String text = inputScanner.nextLine();
+				int choice = Integer.parseInt(inputScanner.nextLine());
 
-				choice = Integer.parseInt(text);
-
-				if( choice > maxValue ){
-					choice = 0;
+				if (choice >= 1 && choice <= maxValue) {
+					return choice;
 				}
-			}
-			catch (NumberFormatException e) {
+
 				System.err.println("Please enter a number between 1 and " + maxValue);
-			} 
-			catch (Exception e) {
+			} catch (NumberFormatException e) {
+				System.err.println("Please enter a number between 1 and " + maxValue);
+			} catch (Exception e) {
 				System.exit(1);
 			}
 		}
-		
-		return choice;
 	}
-	
-	
+
+
 	/**
 	 * Read User text
-	 * 
+	 *
 	 * @param message
 	 * @param defaultValue
 	 * @return
 	 * @throws Exception
 	 */
 	public String readText(String message, String defaultValue) throws Exception {
-		String text = null;
-		
-		// Register a shutdown hook to clean up resources
-		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-			if (inputScanner != null) {
-				inputScanner.close();
-			}
-		}));
-
-		while(text == null) {
-			if( defaultValue != null ) {
+		while (true) {
+			if (defaultValue != null) {
 				System.out.print(message + "[" + defaultValue + "]: ");
-			}
-			else {
+			} else {
 				System.out.print(message + ": ");
 			}
 
 			try {
-				// Reading data using readLine
-				text = inputScanner.nextLine();
+				String text = inputScanner.nextLine();
 
-				if( "".equals(text)  ){
-					if( defaultValue != null ) {
-						text = defaultValue;
+				if (text.isEmpty()) {
+					if (defaultValue != null) {
+						return defaultValue;
 					}
-					else {
-						text = null;
-					}
+					continue;
 				}
-			}
-			catch(Exception e){
+
+				return text;
+			} catch (Exception e) {
 				System.exit(1);
 			}
 		}
-		
-		return text;
 	}
-	
-	
+
+
 	/**
 	 * Handle help
 	*/
@@ -266,133 +255,129 @@ public class Ecsh {
 		System.out.println("Where options are:");
 		System.out.println("    --help:       This help");
 		System.out.println("    --configure:  Configure wizard");
+		System.out.println("    --list:       List saved profiles");
 		System.out.println("");
-		
+
 		System.exit(0);
 	}
-	
-	
+
+
+	/**
+	 * Handle List: print the profiles saved in the .ecsh config file
+	*/
+	public void handleList() {
+		List<String> profiles = new ArrayList<>();
+
+		for (String key : configurations.stringPropertyNames()) {
+			if (key.endsWith(".cluster")) {
+				profiles.add(key.substring(0, key.length() - ".cluster".length()));
+			}
+		}
+
+		Collections.sort(profiles);
+
+		if (profiles.isEmpty()) {
+			System.out.println("No profiles saved in " + configFilePath);
+		} else {
+			System.out.println("Saved profiles in " + configFilePath + ":");
+			for (String name : profiles) {
+				System.out.println("    " + name + " -> " + configurations.getProperty(name + ".cluster"));
+			}
+		}
+
+		System.exit(0);
+	}
+
+
 	/**
 	 * Handle Configure
 	*/
 	public void handleConfigure() throws Exception {
 		String profile = readText("Profile name", DEFAULT_PROFILE);
-		
 		String cluster = readText("Cluster name", null);
-		
+
 		storeConfigurations(profile, cluster);
-		
+
 		System.exit(0);
 	}
-	
-	
+
+
 	/**
 	 * Handle Job
 	*/
 	public void handle() throws Exception {
 		System.out.println("Connect to Cluster: " + cluster);
-		
-		//Get list of Services
-		String command = String.format("aws ecs list-services --output text --profile %s --cluster %s", profile, cluster);
-		String cmdOutput = runCommand(command, false);
-		String[] rawServices = cmdOutput.split("\n");
-		
-		List<String> services = new ArrayList<String>();
-		for(String rawService: rawServices){
-			String service = getArnResource(rawService);
-			if( service != null && !"".equals(service) ){
-				services.add(service);
-			}
-		}
-		
-		//sort services
-		Collections.sort(services);
-		
-		//print service list
-		for(int idx = 0; idx < services.size(); idx++){
-			System.out.println( (idx + 1) + ") " + services.get(idx));
+
+		// Get list of Services
+		List<String> services = listResources(String.format(
+			"aws ecs list-services --output text --profile %s --cluster %s",
+			profile, cluster));
+
+		for (int idx = 0; idx < services.size(); idx++) {
+			System.out.println((idx + 1) + ") " + services.get(idx));
 		}
 
-		int choice = readChoice("Select Service", services.size());
+		String serviceName = services.get(readChoice("Select Service", services.size()) - 1);
 
-		String serviceName = services.get(choice - 1);		
-		
-		//Get list of Tasks
-		command = String.format("aws ecs list-tasks --output text --profile %s --cluster %s --service-name %s", profile, cluster, serviceName);
-		cmdOutput = runCommand(command, false);
-		String[] rawTasks = cmdOutput.split("\n");
-		
-		List<String> tasks = new ArrayList<String>();
-		for(String rawTask: rawTasks){
-			String task = getArnResource(rawTask);
-			if( task != null && !"".equals(task) ){
-				tasks.add(task);
-				
-				System.out.println(tasks.size() + ") " + task);
-			}
-		}
-		
-		if( tasks.isEmpty() ) {
+		// Get list of Tasks
+		List<String> tasks = listResources(String.format(
+			"aws ecs list-tasks --output text --profile %s --cluster %s --service-name %s",
+			profile, cluster, serviceName));
+
+		if (tasks.isEmpty()) {
 			System.out.println("No task running, exit.");
 			System.exit(0);
 		}
-		else if( tasks.size() > 1 ) {
-			choice = readChoice("Select Task", tasks.size());
-		}
-		else{
-			choice = 1;
+
+		for (int idx = 0; idx < tasks.size(); idx++) {
+			System.out.println((idx + 1) + ") " + tasks.get(idx));
 		}
 
+		int choice = tasks.size() > 1 ? readChoice("Select Task", tasks.size()) : 1;
 		String taskId = tasks.get(choice - 1);
-		
-		if(isWindows()) {
-			command = String.format("start aws ecs execute-command --profile %s --cluster %s --task %s --interactive --command \"%s\"", profile, cluster, taskId, DEFAULT_SHELL);
-		}
-		else {
-			command = String.format("xterm -e aws ecs execute-command --profile %s --cluster %s --task %s --interactive --command \"%s\"", profile, cluster, taskId, DEFAULT_SHELL);
-		}
-		
+
+		String launcher = IS_WINDOWS ? "start" : "xterm -e";
+		String command = String.format(
+			"%s aws ecs execute-command --profile %s --cluster %s --task %s --interactive --command \"%s\"",
+			launcher, profile, cluster, taskId, DEFAULT_SHELL);
+
 		runCommand(command, true);
-		
+
 		System.out.println("Launching shell...");
-		
-		// Sleep for 3 seconds
-        Thread.sleep(3000);
+
+		// Give the launched terminal time to start before releasing stdin
+		Thread.sleep(3000);
 
 		inputScanner.close();
 	}
-	
-	
-    /**
-     * Main application entry point
-     * 
-     * @param args
-     */
+
+
+	/**
+	 * Main application entry point
+	 *
+	 * @param args
+	 */
 	public static void main(String[] args) throws Exception {
 		System.out.println("AWS ECS Shell - " + VERSION);
 		System.out.println("");
 
-		//is there any args?
-		String selectedProfile = null;
-		if(args != null && args.length > 0) {
-			if("--help".equals(args[0])) {
-				Ecsh ecsh = new Ecsh(null);
-				ecsh.handleHelp();
-			}
-			else if("--configure".equals(args[0])) {
-				Ecsh ecsh = new Ecsh(null);
-				ecsh.handleConfigure();
-			}
-			else {
+		String selectedProfile = DEFAULT_PROFILE;
+
+		if (args != null && args.length > 0) {
+			if ("--help".equals(args[0])) {
+				new Ecsh(null).handleHelp();
+				return;
+			} else if ("--configure".equals(args[0])) {
+				new Ecsh(null).handleConfigure();
+				return;
+			} else if ("--list".equals(args[0])) {
+				new Ecsh(null).handleList();
+				return;
+			} else {
 				selectedProfile = args[0];
 			}
 		}
-		else {
-			selectedProfile = DEFAULT_PROFILE;
-		}
 
-		Ecsh ecsh = new Ecsh(selectedProfile);
-
-		ecsh.handle();
+		new Ecsh(selectedProfile).handle();
 	}
 }
