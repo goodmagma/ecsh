@@ -263,9 +263,10 @@ public class Ecsh {
 
 
 	/**
-	 * Handle List: print the profiles saved in the .ecsh config file
+	 * Handle List: show a numbered list of the profiles saved in the .ecsh
+	 * config file, let the user pick one and start it.
 	*/
-	public void handleList() {
+	public void handleList() throws Exception {
 		List<String> profiles = new ArrayList<>();
 
 		for (String key : configurations.stringPropertyNames()) {
@@ -278,14 +279,19 @@ public class Ecsh {
 
 		if (profiles.isEmpty()) {
 			System.out.println("No profiles saved in " + configFilePath);
-		} else {
-			System.out.println("Saved profiles in " + configFilePath + ":");
-			for (String name : profiles) {
-				System.out.println("    " + name + " -> " + configurations.getProperty(name + ".cluster"));
-			}
+			System.exit(0);
 		}
 
-		System.exit(0);
+		System.out.println("Saved profiles in " + configFilePath + ":");
+		for (int idx = 0; idx < profiles.size(); idx++) {
+			String name = profiles.get(idx);
+			System.out.println((idx + 1) + ") " + name + " -> " + configurations.getProperty(name + ".cluster"));
+		}
+
+		profile = profiles.get(readChoice("Select Profile", profiles.size()) - 1);
+		cluster = configurations.getProperty(profile + ".cluster");
+
+		handle();
 	}
 
 
