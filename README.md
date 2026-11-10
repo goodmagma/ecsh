@@ -1,5 +1,13 @@
 # Ecsh
 
+[![Latest release](https://img.shields.io/github/v/release/goodmagma/ecsh?label=latest%20release)](https://github.com/goodmagma/ecsh/releases/latest)
+[![Release](https://img.shields.io/github/release-date/goodmagma/ecsh?label=release)](https://github.com/goodmagma/ecsh/releases)
+[![build](https://github.com/goodmagma/ecsh/actions/workflows/release.yml/badge.svg)](https://github.com/goodmagma/ecsh/actions/workflows/release.yml)
+[![Downloads](https://img.shields.io/github/downloads/goodmagma/ecsh/total?label=downloads)](https://github.com/goodmagma/ecsh/releases)
+[![Platforms](https://img.shields.io/badge/platforms-linux%20%7C%20macos%20%7C%20windows-blue)](#install)
+[![Built with](https://img.shields.io/badge/built%20with-Rust-orange?logo=rust)](https://www.rust-lang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 AWS ECS Shell helper.
 
 `ecsh` automates connecting an interactive shell to a running ECS task. It lists
@@ -33,19 +41,59 @@ Configure a second AWS profile (optional):
 aws configure --profile prod
 ```
 
-## Compile and install
+## Install
+
+`ecsh` is a single self-contained executable: no Java or other runtime needed.
+
+Download the archive for your platform from the
+[Releases page](https://github.com/goodmagma/ecsh/releases):
+
+| Platform              | Archive                       |
+|-----------------------|-------------------------------|
+| Linux x86_64          | `ecsh-linux-x86_64.tar.gz`    |
+| Linux ARM64           | `ecsh-linux-arm64.tar.gz`     |
+| macOS Intel           | `ecsh-macos-x86_64.tar.gz`    |
+| macOS Apple Silicon   | `ecsh-macos-arm64.tar.gz`     |
+| Windows x86_64        | `ecsh-windows-x86_64.zip`     |
+| Windows ARM64         | `ecsh-windows-arm64.zip`      |
+
+Extract it and copy `ecsh` (`ecsh.exe` on Windows) into a folder on your `PATH`.
+You can then call `ecsh` from anywhere.
+
+On macOS, a binary downloaded from the browser is quarantined; clear the flag once:
 
 ```bash
-javac Ecsh.java
+xattr -d com.apple.quarantine ./ecsh
 ```
 
-Copy `ecsh.bat` (Windows), `ecsh.sh` (Linux/macOS) and `Ecsh.class` into a folder
-that is on your system `PATH`. You can then call `ecsh` from anywhere.
+## Build from source
+
+Requires [Rust](https://rustup.rs/).
+
+```bash
+cargo build --release
+```
+
+The executable is written to `target/release/ecsh` (`ecsh.exe` on Windows).
+
+## Release
+
+The GitHub Actions workflow in `.github/workflows/release.yml` tests and builds
+binaries for Linux, macOS and Windows (x86_64 and ARM64) on every push. Pushing a
+version tag also publishes a GitHub Release with the archives and `SHA256SUMS.txt`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Keep the tag in sync with `version` in `Cargo.toml`.
 
 ## Usage
 
 ```
 Usage: ecsh [--options] [profile]
+Run with no arguments to pick a profile from a menu.
 Where options are:
     --help:       This help
     --configure:  Configure wizard
@@ -56,53 +104,80 @@ Where options are:
 
 | Command              | Description                                                                 |
 |----------------------|-----------------------------------------------------------------------------|
-| `ecsh`               | Connect using the `default` profile.                                        |
-| `ecsh <profile>`     | Connect using the named profile (e.g. `ecsh prod`).                         |
+| `ecsh`               | Show a menu of saved profiles; pick one with the arrow keys to connect.    |
+| `ecsh <profile>`     | Connect directly using the named profile (e.g. `ecsh prod`).               |
 | `ecsh --configure`   | Run the configuration wizard to create/update a profile.                    |
-| `ecsh --list`        | Show a numbered list of saved profiles; pick one to connect.               |
+| `ecsh --list`        | Print the saved profiles (display only, no selection).                     |
 | `ecsh --help`        | Show usage help.                                                            |
 
 Profiles are stored in `~/.ecsh` (on Windows `C:\Users\<you>\.ecsh`), one
-`cluster` entry per profile.
+`cluster` entry per profile. The file format is unchanged from the old Java
+version, so existing profiles keep working.
+
+### Menus
+
+Every choice (profile, service, task) is an arrow-key menu:
+
+| Key          | Action              |
+|--------------|---------------------|
+| `↑` / `↓`    | Move the selector   |
+| `Enter`      | Confirm             |
+| `Esc` / `q`  | Cancel and exit     |
+
+Long lists scroll, showing 15 entries at a time.
 
 ### Configure ECSH and profiles
 
 ```bash
 ecsh --configure
 
-AWS ECS Shell - v1.4.0
+AWS ECS Shell - v0.1.0
 
 Loading configuration file C:\Users\Denis\.ecsh
-Profile name[default]:
-Cluster name: dev-mycluster
+✔ Profile name · dev
+✔ Cluster name · dev-mycluster
 Saving Configuration file C:\Users\Denis\.ecsh
 ```
 
-`ecsh` lets you define several profiles. The `default` profile is the one loaded
-when you run `ecsh` with no arguments.
+`ecsh` lets you define several profiles. Enter a profile name during
+configuration (e.g. `prod`); each profile maps to one cluster.
 
-To define another profile, enter a profile name during configuration (e.g. `prod`)
-and then run:
+### Select a profile (default, no arguments)
+
+Running `ecsh` with no arguments shows the saved profiles, together with their
+cluster, and lets you pick one with the arrow keys to start it immediately:
+
+```bash
+ecsh
+
+AWS ECS Shell - v0.1.0
+
+Loading configuration file C:\Users\Denis\.ecsh
+? Select Profile ›
+  dev -> dev-mycluster
+❯ prod -> prod-mycluster
+```
+
+To skip the menu and connect straight to a known profile, pass its name:
 
 ```bash
 ecsh prod
 ```
 
-### List and select a profile
+### List profiles
 
-`--list` prints the saved profiles numbered, together with their cluster, and lets
-you pick one by number to start it immediately:
+`--list` prints the saved profiles and their clusters without prompting for a
+selection:
 
 ```bash
 ecsh --list
 
-AWS ECS Shell - v1.4.0
+AWS ECS Shell - v0.1.0
 
 Loading configuration file C:\Users\Denis\.ecsh
 Saved profiles in C:\Users\Denis\.ecsh:
-1) default -> dev-mycluster
-2) prod -> prod-mycluster
-Select Profile (1-2): 2
+    dev -> dev-mycluster
+    prod -> prod-mycluster
 ```
 
 ### Connecting to a task
@@ -113,13 +188,11 @@ Once a profile is selected, `ecsh` walks you through the connection:
 ecsh prod
 
 Connect to Cluster: prod-mycluster
-1) service-api
-2) service-worker
-Select Service (1-2): 1
-1) 1a2b3c4d5e6f7g8h
+✔ Select Service · service-api
+Task: 1a2b3c4d5e6f7g8h
 Launching shell...
 ```
 
 If a service has more than one running task, `ecsh` asks which task to connect to;
 with a single task it connects automatically. The shell opens in a new terminal
-window (`start` on Windows, `xterm` on Linux/macOS).
+window: `start` on Windows, Terminal.app on macOS, `xterm` on Linux.

@@ -1,0 +1,18 @@
+[package]
+name = "ecsh"
+version = "0.1.0"
+edition = "2021"
+description = "AWS ECS Shell helper: pick a service and task, open an interactive shell via aws ecs execute-command"
+license = "MIT"
+repository = "https://github.com/goodmagma/ecsh"
+
+[dependencies]
+console = "0.16"
+ctrlc = "3"
+dialoguer = "0.12"
+dirs = "7"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
