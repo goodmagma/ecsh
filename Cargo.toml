@@ -1,6 +1,6 @@
 [package]
 name = "ecsh"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "AWS ECS Shell helper: pick a service and task, open an interactive shell via aws ecs execute-command"
 license = "MIT"
