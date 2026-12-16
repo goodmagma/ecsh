@@ -97,8 +97,8 @@ binaries for Linux, macOS and Windows (x86_64 and ARM64) on every push. Pushing 
 version tag also publishes a GitHub Release with the archives and `SHA256SUMS.txt`:
 
 ```bash
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.3
+git push origin v0.1.3
 ```
 
 Keep the tag in sync with `version` in `Cargo.toml`.
@@ -145,7 +145,7 @@ Long lists scroll, showing 15 entries at a time.
 ```bash
 ecsh --configure
 
-AWS ECS Shell - v0.1.2
+AWS ECS Shell - v0.1.3
 
 Loading configuration file C:\Users\Denis\.ecsh
 ✔ Profile name · dev
@@ -164,7 +164,7 @@ cluster, and lets you pick one with the arrow keys to start it immediately:
 ```bash
 ecsh
 
-AWS ECS Shell - v0.1.2
+AWS ECS Shell - v0.1.3
 
 Loading configuration file C:\Users\Denis\.ecsh
 ? Select Profile ›
@@ -186,7 +186,7 @@ selection:
 ```bash
 ecsh --list
 
-AWS ECS Shell - v0.1.2
+AWS ECS Shell - v0.1.3
 
 Loading configuration file C:\Users\Denis\.ecsh
 Saved profiles in C:\Users\Denis\.ecsh:
