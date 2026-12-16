@@ -15,6 +15,8 @@ the services of a cluster, then the running tasks, and opens a shell into the on
 you pick — via `aws ecs execute-command` — without you having to remember ARNs or
 long command lines.
 
+![ecsh demo: pick a profile, a service and a task with the arrow keys](docs/demo.svg)
+
 ## Getting started
 
 To make it work, first install the AWS CLI and the Session Manager plugin for your
