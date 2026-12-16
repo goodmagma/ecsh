@@ -3,13 +3,18 @@
 Usage: python docs/make_demo.py [output.svg]
 
 Text, glyphs and colors mirror ecsh's real output (dialoguer ColorfulTheme).
-Update the frames below when ecsh's output or version changes.
+The version comes from Cargo.toml; update the frames below when ecsh's output changes.
 """
+import re
 import sys
 from html import escape
 from pathlib import Path
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else Path(__file__).with_name("demo.svg")
+
+# Version shown in the banner, read from Cargo.toml
+CARGO_TOML = (Path(__file__).parent.parent / "Cargo.toml").read_text(encoding="utf-8")
+VERSION = re.search(r'^version\s*=\s*"([^"]+)"', CARGO_TOML, re.M).group(1)
 
 W, FONT, LINE_H = 1100, 13, 19
 PAD_X, TOP = 18, 52  # text origin below the title bar
@@ -52,7 +57,7 @@ def command(text):
 
 BANNER = [
     [("$ ", "green"), ("ecsh", None)],
-    plain("AWS ECS Shell - v0.1.0"),
+    plain(f"AWS ECS Shell - v{VERSION}"),
     plain(""),
     plain("Loading configuration file /home/dev/.ecsh"),
 ]
